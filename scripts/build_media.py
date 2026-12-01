@@ -102,8 +102,11 @@ def outro_png(path: Path):
     im.save(path)
 
 
-def encode_with_overlay(src: Path, overlay: Path, out: Path, t0=0.0, t1=None, outro: Path | None = None):
-    """元動画を1080x1920に拡大し、透過PNGを重ね、無音トラックを付け、最後にアウトロ画像を2.2秒足す。"""
+BGMS = [ROOT / "assets" / "bgm" / f"bgm_{k}.mp3" for k in ("a", "b", "c")]  # JUNYA選定 2026/12/01（A・B・Cを順番に）
+
+
+def encode_with_overlay(src: Path, overlay: Path, out: Path, t0=0.0, t1=None, outro: Path | None = None, bgm_idx=0):
+    """元動画を1080x1920に拡大し、透過PNGを重ね、BGM（元の市販曲は捨てる）を付け、最後にアウトロ画像を2.2秒足す。"""
     out.parent.mkdir(parents=True, exist_ok=True)
     dur = (t1 or duration(src)) - t0
     vf = "[0:v]scale=1080:1920:flags=lanczos,setsar=1,fps=30[b];[b][1:v]overlay=0:0[v0]"
@@ -115,9 +118,12 @@ def encode_with_overlay(src: Path, overlay: Path, out: Path, t0=0.0, t1=None, ou
     else:
         vf += ";[v0]null[v]"
         total = dur
-    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-f", "lavfi", "-t", f"{total:.2f}",
-           "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
-           "-filter_complex", vf, "-map", "[v]", "-map", f"{3 if outro else 2}:a",
+    bgm = BGMS[bgm_idx % len(BGMS)]
+    ai = 3 if outro else 2
+    vf += (f";[{ai}:a]atrim=0:{total:.2f},asetpts=PTS-STARTPTS,volume=0.85,"
+           f"afade=t=in:st=0:d=0.4,afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2[a]")
+    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-stream_loop", "-1", "-i", str(bgm),
+           "-filter_complex", vf, "-map", "[v]", "-map", "[a]",
            "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-profile:v", "high",
            "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(out)]
     run(cmd)
@@ -164,7 +170,7 @@ def build_dict(sample=False):
         desc = v["d"].split("。")[0].replace("“", "「").replace("”", "」") + "。"
         dict_overlay(ov, name, desc, i, len(names), v.get("road", False))
         out = MEDIA / "reels" / f"tech_{slug}.mp4"
-        encode_with_overlay(SRC_ROAD / v["v"], ov, out, outro=outro)
+        encode_with_overlay(SRC_ROAD / v["v"], ov, out, outro=outro, bgm_idx=i)
         items.append({"id": f"tech_{slug}", "kind": "reel", "series": "tech", "name": name, "slug": slug,
                       "road": bool(v.get("road")), "desc": v["d"], "tip": v.get("tip", ""),
                       "media": [f"media/reels/tech_{slug}.mp4"], "thumb_offset": 1500})
@@ -245,7 +251,7 @@ def build_choreo(sample=False):
         ov = tmp / f"c{no:02d}.png"
         choreo_overlay(ov, no, techs, int(c.get("difficulty", 3)))
         out = MEDIA / "reels" / f"choreo_{no:02d}.mp4"
-        encode_with_overlay(src, ov, out, t0=0, t1=end, outro=outro)
+        encode_with_overlay(src, ov, out, t0=0, t1=end, outro=outro, bgm_idx=no)
         cov = MEDIA / "covers" / f"choreo_{no:02d}.jpg"
         cov.parent.mkdir(parents=True, exist_ok=True)
         choreo_cover(cov, src, min(3.0, end / 2), no, techs)
