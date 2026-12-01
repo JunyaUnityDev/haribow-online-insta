@@ -81,7 +81,10 @@ def pick_feed(day: dt.date, man):
 def caption(kind, item, day: dt.date) -> str:
     tags = TAGS_BASE + "\n" + (TAGS_KIDS if day.toordinal() % 2 else TAGS_ADULT)
     if kind == "deck":
-        return item["caption"].rstrip() + "\n\n" + tags
+        cap = item["caption"].rstrip()
+        if "プロフィールのリンク" not in cap:
+            cap += "\n技を1つずつ。月2,000円から。くわしくはプロフィールのリンクから"
+        return cap + "\n\n" + tags
     if kind == "tech":
         lines = [f"{item['name']}", "", item["desc"].replace("“", "「").replace("”", "」")]
         if item.get("tip"):

@@ -289,7 +289,7 @@ def cta_card(path: Path, head: str, sub: str, plans):
     for name, price, note in plans:
         y = price_row(d, 88, W - 88, y, name, price, note)
     d.line([(88, y), (W - 88, y)], fill=MUTED, width=2)
-    t = "いつでも退会できます。\nくわしくはプロフィールのリンクから"
+    t = "退会はLINEで「退会希望」と送るだけ。\nくわしくはプロフィールのリンクから"
     text_block(d, (88, max(y + 40, 1480)), t, font("bold", 36), IVORY, W - 176, line_gap=1.5)
     im.save(path, quality=92)
 
@@ -357,7 +357,7 @@ def slide_end(path, plans):
     for name, price, note in plans:
         y = price_row(d, 88, CW - 88, y, name, price, note, name_size=40, price_size=54, note_size=28)
     d.line([(88, y), (CW - 88, y)], fill=MUTED, width=2)
-    text_block(d, (88, y + 36), "いつでも退会できます。\nくわしくはプロフィールのリンクから", font("bold", 34), IVORY, CW - 176,
+    text_block(d, (88, y + 36), "退会はLINEで「退会希望」と送るだけ。\nくわしくはプロフィールのリンクから", font("bold", 34), IVORY, CW - 176,
                line_gap=1.55)
     im.save(path, quality=92)
 
