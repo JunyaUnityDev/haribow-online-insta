@@ -81,7 +81,11 @@ def price_row(d, x0, x1, y, name, price, note, name_size=44, price_size=58, note
     pw = d.textlength(price, font=fp)
     d.text((x1 - uw - pw - 6, y + 18), price, font=fp, fill=IVORY)
     d.text((x1 - uw, y + 18 + price_size - int(price_size * 0.5) - 4), unit, font=fu, fill=MUTED)
-    return text_block(d, (x0, y + 30 + name_size + 22), note, font("medium", note_size), MUTED, x1 - x0, line_gap=1.5) + 18
+    yy = y + 30 + name_size + 22
+    for part in note.split("\n"):
+        col = (232, 120, 100) if part.startswith("＋") else MUTED  # フィードバックプランの上乗せ分だけ差し色（紺の上で読める明るさ）
+        yy = text_block(d, (x0, yy), part, font("bold" if part.startswith("＋") else "medium", note_size), col, x1 - x0, line_gap=1.5)
+    return yy + 18
 
 
 def outro_png(path: Path):
