@@ -175,6 +175,9 @@ def main():
     mode = sys.argv[1]
     man = manifest()
     today = dt.datetime.now(JST).date()
+    if mode == "check":  # 鍵が使えるかだけ確かめる（投稿しない）
+        print(call("GET", IG_ID, fields="username,media_count"))
+        return
     if mode == "plan":
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 14
         for k in range(n):

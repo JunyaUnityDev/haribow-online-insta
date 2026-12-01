@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "story / feed / plan"
+        description: "story / feed / plan / check"
         required: true
         default: plan
 
