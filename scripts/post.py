@@ -1,0 +1,214 @@
+"""GitHub Actions から呼ぶ自動投稿（標準ライブラリだけで動く）。
+
+  python scripts/post.py story   # 毎日 12:00 JST
+  python scripts/post.py feed    # 月・水・金 19:00 JST
+  python scripts/post.py plan 14 # 今日から14日分の予定を表示（投稿しない）
+
+何を出すかは日付だけで決まる（キュー補充不要・素材が一巡したら最初に戻る）。
+二重投稿防止に state/posted.json を残し、Actions がコミットして戻す。
+止めたい時は、リポの Variables に IG_PAUSED=true を入れる（または PAUSED ファイルを置く）。
+"""
+import datetime as dt
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGES = "https://junyaunitydev.github.io/haribow-online-insta/"
+API = "https://graph.facebook.com/v26.0"
+IG_ID = os.environ.get("IG_USER_ID", "17841476268570206")
+JST = dt.timezone(dt.timedelta(hours=9))
+START = dt.date(2026, 12, 2)  # 運用開始日（ここから数えて素材を順番に回す）
+
+TAGS_BASE = "#ダブルダッチ #doubledutch #HARIBOW #縄跳び #jumprope"
+TAGS_KIDS = "#ダブルダッチ練習 #習い事 #なわとび"
+TAGS_ADULT = "#大学生 #サークル #新しい趣味 #はじめての習い事"
+
+# ストーリー：曜日ごとの種類（月=0）。カードは毎日1本。
+STORY_WEEK = ["tip", "tech", "tip", "cta", "choreo", "tip", "cta"]
+# フィード：月=コレオのリール、水=カルーセル、金=技のリール
+FEED_DAYS = {0: "choreo", 2: "deck", 4: "tech"}
+# カルーセルの順番：最初はすでに跳んでいる子・親に刺さる実用ネタから
+DECK_ORDER = ["first-three", "when-you-trip", "fill-the-space", "how-it-works", "anchor-snappy", "arms-shape",
+              "what-is-dd", "tome-hane-harai", "rhythm-names", "multiply"]
+
+
+def manifest():
+    return json.load(open(ROOT / "content" / "manifest.json"))
+
+
+def count_days(day: dt.date, pred) -> int:
+    """START から day の前日までに pred を満たす日が何日あったか（＝その種類の何本目か）。"""
+    n, d = 0, START
+    while d < day:
+        if pred(d):
+            n += 1
+        d += dt.timedelta(days=1)
+    return n
+
+
+def pick_story(day: dt.date, man):
+    kind = STORY_WEEK[day.weekday()]
+    idx = count_days(day, lambda d: STORY_WEEK[d.weekday()] == kind)
+    pool = {"tip": [c for c in man["cards"] if c["series"] == "tip"],
+            "cta": [c for c in man["cards"] if c["series"] == "cta"],
+            "tech": man["tech"], "choreo": man["choreo"]}[kind]
+    # 同じ週のフィードと被らないよう、動画ストーリーは半周ずらす
+    if kind in ("tech", "choreo"):
+        idx += len(pool) // 2
+    return kind, pool[idx % len(pool)]
+
+
+def pick_feed(day: dt.date, man):
+    kind = FEED_DAYS.get(day.weekday())
+    if not kind:
+        return None, None
+    idx = count_days(day, lambda d: FEED_DAYS.get(d.weekday()) == kind)
+    if kind == "deck":
+        decks = {x["id"]: x for x in man["decks"]}
+        order = [decks["deck_" + s] for s in DECK_ORDER if "deck_" + s in decks]
+        order += [x for x in man["decks"] if x not in order]
+        return kind, order[idx % len(order)]
+    pool = man[kind]
+    return kind, pool[idx % len(pool)]
+
+
+def caption(kind, item, day: dt.date) -> str:
+    tags = TAGS_BASE + "\n" + (TAGS_KIDS if day.toordinal() % 2 else TAGS_ADULT)
+    if kind == "deck":
+        return item["caption"].rstrip() + "\n\n" + tags
+    if kind == "tech":
+        lines = [f"{item['name']}", "", item["desc"].replace("“", "「").replace("”", "」")]
+        if item.get("tip"):
+            lines += ["", "コツ：" + item["tip"]]
+        if item.get("road"):
+            lines += ["", "HARIBOWのロードマップに入っている技です。"]
+        lines += ["", "保存して、練習のときに見返してください。", "", "HARIBOW Online School",
+                  "技を1つずつ。月2,000円から。くわしくはプロフィールのリンクから"]
+        return "\n".join(lines) + "\n\n" + tags
+    if kind == "choreo":
+        techs = " ／ ".join(item["techs"])
+        lines = [f"CHOREO #{item['no']:02d}", "", f"この{len(item['techs'])}つの技で、1本。", techs, ""]
+        chk = item.get("check") or []
+        if chk:
+            lines += ["見るポイント"] + [f"・{c}" for c in chk[:3]] + [""]
+        lines += ["ロードマップで技を1つずつ覚えると、こういう振付が跳べるようになります。", "",
+                  "HARIBOW Online School", "月2,000円から。くわしくはプロフィールのリンクから"]
+        return "\n".join(lines) + "\n\n" + tags
+    return ""
+
+
+# ---------- Graph API ----------
+
+def call(method, path, **params):
+    token = os.environ["IG_TOKEN"]
+    url = f"{API}/{path}"
+    data = None
+    if method == "GET":
+        url += "?" + urllib.parse.urlencode(params)
+    else:
+        data = urllib.parse.urlencode(params).encode()
+    req = urllib.request.Request(url, data=data, method=method, headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")[:500]
+        raise RuntimeError(f"Graph API {e.code}: {body}")
+
+
+def wait_ready(cid, timeout=600):
+    end = time.time() + timeout
+    while time.time() < end:
+        st = call("GET", cid, fields="status_code,status")
+        if st.get("status_code") == "FINISHED":
+            return
+        if st.get("status_code") in ("ERROR", "EXPIRED"):
+            raise RuntimeError(f"media processing failed: {st}")
+        time.sleep(6)
+    raise RuntimeError("media processing timeout")
+
+
+def publish(cid):
+    wait_ready(cid)
+    res = call("POST", f"{IG_ID}/media_publish", creation_id=cid)
+    return call("GET", res["id"], fields="id,permalink,media_type,timestamp")
+
+
+def url(p):
+    return PAGES + urllib.parse.quote(p)
+
+
+def post_story(item):
+    m = item["media"][0]
+    if m.endswith(".mp4"):
+        c = call("POST", f"{IG_ID}/media", media_type="STORIES", video_url=url(m))
+    else:
+        c = call("POST", f"{IG_ID}/media", media_type="STORIES", image_url=url(m))
+    return publish(c["id"])
+
+
+def post_feed(kind, item, cap):
+    if kind == "deck":
+        kids = []
+        for m in item["media"]:
+            ch = call("POST", f"{IG_ID}/media", image_url=url(m), is_carousel_item="true")
+            wait_ready(ch["id"])
+            kids.append(ch["id"])
+        c = call("POST", f"{IG_ID}/media", media_type="CAROUSEL", children=",".join(kids), caption=cap)
+        return publish(c["id"])
+    p = dict(media_type="REELS", video_url=url(item["media"][0]), caption=cap, share_to_feed="true")
+    if item.get("cover"):
+        p["cover_url"] = url(item["cover"])
+    elif item.get("thumb_offset"):
+        p["thumb_offset"] = str(item["thumb_offset"])
+    c = call("POST", f"{IG_ID}/media", **p)
+    return publish(c["id"])
+
+
+def main():
+    mode = sys.argv[1]
+    man = manifest()
+    today = dt.datetime.now(JST).date()
+    if mode == "plan":
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 14
+        for k in range(n):
+            d = today + dt.timedelta(days=k)
+            sk, si = pick_story(d, man)
+            fk, fi = pick_feed(d, man)
+            print(d, "story:", sk, si["id"], "| feed:", (fk + " " + fi["id"]) if fi else "-")
+        return
+    if os.environ.get("IG_PAUSED", "").lower() == "true" or (ROOT / "PAUSED").exists():
+        print("paused")
+        return
+    if today < START:
+        print("before start", START)
+        return
+    state_p = ROOT / "state" / "posted.json"
+    state = json.load(open(state_p)) if state_p.exists() else {}
+    key = f"{today.isoformat()}_{mode}"
+    if key in state:
+        print("already posted", key, state[key])
+        return
+    if mode == "story":
+        kind, item = pick_story(today, man)
+        res = post_story(item)
+    else:
+        kind, item = pick_feed(today, man)
+        if not item:
+            print("no feed today")
+            return
+        res = post_feed(kind, item, caption(kind, item, today))
+    state[key] = {"id": item["id"], "kind": kind, "permalink": res.get("permalink"), "media_id": res.get("id")}
+    state_p.parent.mkdir(exist_ok=True)
+    json.dump(state, open(state_p, "w"), ensure_ascii=False, indent=1)
+    print("posted", key, state[key])
+
+
+if __name__ == "__main__":
+    main()

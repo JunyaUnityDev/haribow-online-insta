@@ -1,0 +1,8 @@
+# 料金プラン（カード・カルーセル・LPの正）。変えたら build_media.py --only cards / carousel を再実行
+plans:
+  - name: ロードマッププラン
+    price: "¥2,000"
+    note: 技を順番に練習／動画を送ると合格判定／LINEで質問できる
+  - name: フィードバックプラン
+    price: "¥3,000"
+    note: 上の内容すべて＋毎月1本、動画に個別アドバイス
