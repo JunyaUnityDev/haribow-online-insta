@@ -14,7 +14,7 @@
 - 予定を見る：`python3 scripts/post.py plan 14`
 
 ## 素材を作り直す（ローカル・ffmpeg必須）
-`uv run --with pillow --with pyyaml scripts/build_media.py [--only dict|choreo|cards|carousel] [--sample]`
+`uv run --with pillow --with pyyaml --with budoux scripts/build_media.py [--only dict|choreo|cards|carousel] [--sample]`
 - 文面：`content/tips.yaml`（コツ）・`content/cta.yaml`（案内）・`content/carousels.yaml`（カルーセル）・`content/plans.yaml`（料金・**LPと揃える**）
 - 動画の元：`haribow-yutty-roadmap/videos/dict`（技辞典）・`videos/choreo`（コレオ。末尾5秒の旧タイトル画面は切る）・`online_lesson/コレオライブラリ`（dict.json・criteria）
 - デザイン：`scripts/design.py`（紺 #1f294c × アイボリー、差し色 #bd2e1e。Zen Kaku Gothic New）。隠れる範囲＝リール下20%・右端、ストーリー上下250px

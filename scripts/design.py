@@ -37,25 +37,50 @@ def logo(width: int, white: bool = False) -> Image.Image:
     return im.resize((width, int(im.height * width / im.width)), Image.LANCZOS)
 
 
-KINSOKU = "、。，．）」』！？ー…・ァィゥェォッャュョヮ"
+KINSOKU = "、。，．）」』！？ー…・ァィゥェォッャュョヮぁぃぅぇぉっゃゅょゎ々"
+
+try:  # 日本語を文節で区切る（単語の途中で改行しない）。無ければ1文字ずつ
+    import budoux as _budoux
+    _PARSER = _budoux.load_default_japanese_parser()
+except Exception:  # noqa: BLE001
+    _PARSER = None
+
+
+def _tokens(para: str) -> list[str]:
+    import re as _re
+    phrases = _PARSER.parse(para) if _PARSER else [para]
+    out = []
+    for ph in phrases:
+        # 英数字の単語（HARIBOW, 2,000 など）は分けない。文節の中はかたまりとして扱う
+        out.append(ph) if _PARSER else out.extend(_re.findall(r"[A-Za-z0-9¥,.+%/#]+|.", ph))
+    return out
 
 
 def wrap(draw: ImageDraw.ImageDraw, text: str, f, max_w: int) -> list[str]:
-    """日本語を幅で折り返す。行頭に句読点・閉じ括弧が来ないようにする。"""
+    """日本語を幅で折り返す。文節の途中で切らない／行頭に句読点・小書きが来ないようにする。"""
     import re as _re
     lines = []
     for para in text.split("\n"):
         cur = ""
-        # 英数字の単語（HARIBOW, 2,000 など）は分けずに1かたまりで扱う
-        for tok in _re.findall(r"[A-Za-z0-9¥,.+%/#]+|.", para):
+        for tok in _tokens(para):
             if draw.textlength(cur + tok, font=f) <= max_w:
                 cur += tok
-            elif tok in KINSOKU and len(cur) >= 2:
-                # 行頭禁則：はみ出させず、直前の1文字ごと次の行へ追い出す
-                lines.append(cur[:-1])
-                cur = cur[-1] + tok
+                continue
+            if draw.textlength(tok, font=f) > max_w:
+                # 1つの文節が1行に入らない時だけ、1文字ずつ詰める
+                for ch in _re.findall(r"[A-Za-z0-9¥,.+%/#]+|.", tok):
+                    if draw.textlength(cur + ch, font=f) <= max_w:
+                        cur += ch
+                    elif ch[0] in KINSOKU and len(cur) >= 2:
+                        lines.append(cur[:-1]); cur = cur[-1] + ch
+                    else:
+                        lines.append(cur); cur = ch
+                continue
+            if tok[0] in KINSOKU and len(cur) >= 2:
+                lines.append(cur[:-1]); cur = cur[-1] + tok
             else:
-                lines.append(cur)
+                if cur:
+                    lines.append(cur)
                 cur = tok
         lines.append(cur)
     # 最終行が2文字以下（「る。」だけ等）になったら、前の行から2文字送って見た目を整える

@@ -132,9 +132,9 @@ def encode_with_overlay(src: Path, overlay: Path, out: Path, t0=0.0, t1=None, ou
         src_a = f"[{ai}:a]"
         bgm_inputs = ["-i", str(bgm)]
     vf += (f";{src_a}atrim=0:{total:.2f},asetpts=PTS-STARTPTS,volume=0.85,"
-           f"afade=t=in:st=0:d=0.4,afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2,alimiter=limit=0.89[a]")
+           f"afade=t=in:st=0:d=0.4,afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2,alimiter=limit=0.79:level=disabled[a]")  # level=disabled：自動で0dBまで持ち上げない
     cmd = ["ffmpeg", "-v", "error", "-y", *inputs, *bgm_inputs,
-           "-filter_complex", vf, "-map", "[v]", "-map", "[a]",
+           "-filter_complex", vf + ";[v]scale=out_range=tv,format=yuv420p[vo]", "-map", "[vo]", "-map", "[a]",
            "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-profile:v", "high",
            "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(out)]
     run(cmd)
@@ -183,7 +183,7 @@ def build_dict(sample=False):
         out = MEDIA / "reels" / f"tech_{slug}.mp4"
         encode_with_overlay(SRC_ROAD / v["v"], ov, out, outro=outro, bgm_idx=i)
         items.append({"id": f"tech_{slug}", "kind": "reel", "series": "tech", "name": name, "slug": slug,
-                      "road": bool(v.get("road")), "desc": v["d"], "tip": v.get("tip", ""),
+                      "road": bool(v.get("road")), "desc": v["d"].replace("足裏の下", "足の下"), "tip": v.get("tip", ""),
                       "media": [f"media/reels/tech_{slug}.mp4"], "thumb_offset": 1500})
         print("dict", name)
     return items
@@ -300,7 +300,7 @@ def cta_card(path: Path, head: str, sub: str, plans):
     for name, price, note in plans:
         y = price_row(d, 88, W - 88, y, name, price, note)
     d.line([(88, y), (W - 88, y)], fill=MUTED, width=2)
-    t = "退会はLINEで「退会希望」と送るだけ。\nくわしくはプロフィールのリンクから"
+    t = "退会はLINEで「退会希望」と送るだけ（10日締め）。\nくわしくはプロフィールのリンクから"
     text_block(d, (88, max(y + 40, 1480)), t, font("bold", 36), IVORY, W - 176, line_gap=1.5)
     im.save(path, quality=92)
 
@@ -368,7 +368,7 @@ def slide_end(path, plans):
     for name, price, note in plans:
         y = price_row(d, 88, CW - 88, y, name, price, note, name_size=40, price_size=54, note_size=28)
     d.line([(88, y), (CW - 88, y)], fill=MUTED, width=2)
-    text_block(d, (88, y + 36), "退会はLINEで「退会希望」と送るだけ。\nくわしくはプロフィールのリンクから", font("bold", 34), IVORY, CW - 176,
+    text_block(d, (88, y + 36), "退会はLINEで「退会希望」と送るだけ（10日締め）。\nくわしくはプロフィールのリンクから", font("bold", 34), IVORY, CW - 176,
                line_gap=1.55)
     im.save(path, quality=92)
 
