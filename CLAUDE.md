@@ -4,7 +4,7 @@
 方針（JUNYA 2026/11/30）：教材はwebに集め、インスタはチラ見せ・宣伝・記事告知だけ。**主語は常にHARIBOW。個人（JUNYA等）を売りにしない。** ダサくしない。
 
 ## 動き
-- **ストーリー 毎日 12:00 JST**／**フィード 月水金 19:00 JST**（`.github/workflows/post.yml`）
+- **ストーリー 毎日 12:07 JST**／**フィード 月水金 19:07 JST**（`.github/workflows/post.yml`）。GitHubの予約は遅れたり抜けたりするので、1時間半後に取りこぼし用の再実行がある（済みなら何もしない）
 - 何を出すかは日付だけで決まる（`scripts/post.py` の `STORY_WEEK` / `FEED_DAYS` / `DECK_ORDER`）。素材が一巡したら最初に戻る＝補充不要
   - ストーリー：月=コツ／火=技の動画／水=コツ／木=案内（料金）／金=コレオの動画／土=コツ／日=案内
   - フィード：月=コレオのリール（49本）／水=カルーセル（10本）／金=技のリール（14本）
@@ -24,7 +24,9 @@
 - `IG_TOKEN`（GitHub Secrets）＝ `~/.config/haribow/ig_token` と同じシステムユーザートークン（無期限）。詳細は `~/projects/haribow/SECRETS.md`「Instagram API」
 - 手元から手動で触る時は MCP `instagram`（`shared_tools/instagram_mcp/server.py`）
 
+## BGM
+`assets/bgm/bgm_a〜c.mp3`（Lyriaで生成・オリジナル）を順番に使う。音割れ防止に alimiter、曲より長い動画は同じ曲を2本クロスフェードでつなぐ。
+
 ## まだ無いもの
-- BGM：元動画の曲は市販曲なので外して無音にしている。HARIBOWのGemini（Lyria）残高が切れていて生成できなかった。チャージ後に `assets/bgm/` に入れて encode に混ぜる
 - 反応の数字（インサイト）：トークンに権限が無い。Metaのログイン設定に instagram_manage_insights を足して再発行が必要
 - ストーリーのリンクスタンプ：APIでは付けられない。案内は「プロフィールのリンクから」

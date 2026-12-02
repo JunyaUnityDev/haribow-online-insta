@@ -2,8 +2,10 @@ name: instagram-auto-post
 
 on:
   schedule:
-    - cron: "0 3 * * *"       # 毎日 12:00 JST ストーリー
-    - cron: "0 10 * * 1,3,5"  # 月水金 19:00 JST フィード
+    - cron: "7 3 * * *"        # 毎日 12:07 JST ストーリー（毎時0分は混むのでずらす）
+    - cron: "37 4 * * *"       # 取りこぼし時の再実行（済みなら何もしない）
+    - cron: "7 10 * * 1,3,5"   # 月水金 19:07 JST フィード
+    - cron: "37 11 * * 1,3,5"  # 取りこぼし時の再実行
   workflow_dispatch:
     inputs:
       mode:
@@ -28,24 +30,36 @@ jobs:
         id: m
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "mode=${{ inputs.mode }}" >> $GITHUB_OUTPUT;
-          elif [ "${{ github.event.schedule }}" = "0 3 * * *" ]; then echo "mode=story" >> $GITHUB_OUTPUT;
-          else echo "mode=feed" >> $GITHUB_OUTPUT; fi
+          else case "${{ github.event.schedule }}" in
+            *" * * *") echo "mode=story" >> $GITHUB_OUTPUT ;;
+            *) echo "mode=feed" >> $GITHUB_OUTPUT ;;
+          esac; fi
       - name: post
+        id: post
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_PAUSED: ${{ vars.IG_PAUSED }}
         run: python3 scripts/post.py ${{ steps.m.outputs.mode }}
       - name: save state
-        if: success()
+        id: save
+        if: always()   # 投稿のあとで失敗しても、公開できた記録は必ず戻す（二重投稿防止）
         run: |
           git config user.name "haribow-insta-bot"
           git config user.email "actions@users.noreply.github.com"
           git add state/posted.json 2>/dev/null || true
-          git diff --cached --quiet || (git commit -m "posted: $(date -u +%F) ${{ steps.m.outputs.mode }}" && git push)
+          git diff --cached --quiet && exit 0
+          git commit -m "posted: $(date -u +%F) ${{ steps.m.outputs.mode }}"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q && git push -q && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
       - name: open issue on failure
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create --title "インスタ自動投稿が失敗しました（${{ steps.m.outputs.mode }} $(date -u +%F)）" \
-            --body "Actions のログ: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ "${{ steps.post.outcome }}" = "failure" ]; then what="投稿そのものが失敗しました（インスタには出ていない可能性が高い）"; else what="投稿は済みましたが、記録の保存に失敗しました。state/posted.json を手で直さないと、次の実行で二重投稿になるおそれがあります"; fi
+          gh issue create --title "インスタ自動投稿の失敗（${{ steps.m.outputs.mode }} $(date -u +%F)）" \
+            --body "$what
+          Actions のログ: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

@@ -2,6 +2,7 @@
 
 方針：くすみ紺×アイボリーの2色＋差し色の赤を少しだけ。標準絵文字・個人名は使わない。
 """
+import re
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -57,6 +58,11 @@ def wrap(draw: ImageDraw.ImageDraw, text: str, f, max_w: int) -> list[str]:
                 lines.append(cur)
                 cur = tok
         lines.append(cur)
+    # 最終行が2文字以下（「る。」だけ等）になったら、前の行から2文字送って見た目を整える
+    for i in range(1, len(lines)):
+        if 0 < len(lines[i]) <= 2 and len(lines[i - 1]) > 6 and not re.match(r"^[A-Za-z0-9]", lines[i - 1][-2:]):
+            lines[i] = lines[i - 1][-2:] + lines[i]
+            lines[i - 1] = lines[i - 1][:-2]
     return lines
 
 

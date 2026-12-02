@@ -76,7 +76,7 @@ def price_row(d, x0, x1, y, name, price, note, name_size=44, price_size=58, note
     d.line([(x0, y), (x1, y)], fill=MUTED, width=2)
     d.text((x0, y + 30), name, font=font("bold", name_size), fill=IVORY)
     fp, fu = font("latin", price_size), font("bold", int(price_size * 0.5))
-    unit = "/月"
+    unit = "/月 税込"
     uw = d.textlength(unit, font=fu)
     pw = d.textlength(price, font=fp)
     d.text((x1 - uw - pw - 6, y + 18), price, font=fp, fill=IVORY)
@@ -94,7 +94,7 @@ def outro_png(path: Path):
     d = ImageDraw.Draw(im)
     lg = logo(300, white=True)
     im.paste(lg, ((W - lg.width) // 2, 470), lg)
-    l1, l2 = "技を、1つずつ。", "月2,000円から"
+    l1, l2 = "技を、1つずつ。", "月2,000円（税込）から"
     f1 = fit_font(d, l1, "black", 96, W - 200)
     d.text(((W - d.textlength(l1, font=f1)) / 2, 900), l1, font=f1, fill=IVORY)
     f2 = font("bold", 56)
@@ -124,9 +124,16 @@ def encode_with_overlay(src: Path, overlay: Path, out: Path, t0=0.0, t1=None, ou
         total = dur
     bgm = BGMS[bgm_idx % len(BGMS)]
     ai = 3 if outro else 2
-    vf += (f";[{ai}:a]atrim=0:{total:.2f},asetpts=PTS-STARTPTS,volume=0.85,"
-           f"afade=t=in:st=0:d=0.4,afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2[a]")
-    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-stream_loop", "-1", "-i", str(bgm),
+    if total > duration(bgm) - 0.5:
+        # 曲より長い動画は、同じ曲を2本つないで2秒クロスフェード（つなぎ目を自然に）
+        src_a = f"[{ai}:a][{ai + 1}:a]acrossfade=d=2[bg];[bg]"
+        bgm_inputs = ["-i", str(bgm), "-i", str(bgm)]
+    else:
+        src_a = f"[{ai}:a]"
+        bgm_inputs = ["-i", str(bgm)]
+    vf += (f";{src_a}atrim=0:{total:.2f},asetpts=PTS-STARTPTS,volume=0.85,"
+           f"afade=t=in:st=0:d=0.4,afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2,alimiter=limit=0.89[a]")
+    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, *bgm_inputs,
            "-filter_complex", vf, "-map", "[v]", "-map", "[a]",
            "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-profile:v", "high",
            "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(out)]
@@ -189,7 +196,7 @@ def choreo_overlay(path: Path, no: int, techs: list[str], stars: int):
     gradient(im, True, 560, 205)
     d = ImageDraw.Draw(im)
     # 上：約束の1行
-    hook = f"この{len(techs)}つの技で、1本。"
+    hook = f"この{len(techs)}{'つ' if len(techs) < 10 else '個'}の技で、1本。"
     label(d, (72, 300), f"CHOREO #{no:02d}", fill=IVORY, size=30)
     d.text((72, 350), hook, font=fit_font(d, hook, "black", 64, 880), fill=IVORY)
     # 中下（隠れない範囲 y≒1220〜1450, x≤900）：レベルと技の並び。明るい床でも読めるよう濃い板を敷く
@@ -233,7 +240,7 @@ def choreo_cover(path: Path, src: Path, t: float, no: int, techs: list[str]):
     im.alpha_composite(shade)
     d = ImageDraw.Draw(im)
     label(d, (120, 640), f"CHOREO #{no:02d}", fill=IVORY, size=36)
-    hook = f"この{len(techs)}つの技で、\n1本。"
+    hook = f"この{len(techs)}{'つ' if len(techs) < 10 else '個'}の技で、\n1本。"
     y = text_block(d, (116, 700), hook, fit_lines(d, hook, "black", 110, 840), IVORY, 840, line_gap=1.2)
     d.line([(120, y + 30), (240, y + 30)], fill=RED, width=6)
     text_block(d, (120, y + 70), " ／ ".join(techs), font("bold", 40), IVORY, 840, line_gap=1.5)
@@ -251,7 +258,7 @@ def build_choreo(sample=False):
         c = json.load(open(SRC_LIB / "criteria" / f"c{no:02d}.json"))
         src = SRC_ROAD / "videos" / "choreo" / f"c{no:02d}.mp4"
         end = duration(src) - 5.3  # 末尾約5秒は旧タイトル画面（個人名入り）なので切る
-        techs = c["techs"]
+        techs = [t for t in c["techs"] if t not in ("トリプ", "レット")]  # トリプ・レットはリズム（技ではない）
         ov = tmp / f"c{no:02d}.png"
         choreo_overlay(ov, no, techs, int(c.get("difficulty", 3)))
         out = MEDIA / "reels" / f"choreo_{no:02d}.mp4"

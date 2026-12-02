@@ -83,32 +83,46 @@ def caption(kind, item, day: dt.date) -> str:
     if kind == "deck":
         cap = item["caption"].rstrip()
         if "プロフィールのリンク" not in cap:
-            cap += "\n技を1つずつ。月2,000円から。くわしくはプロフィールのリンクから"
+            cap += "\n技を1つずつ。月2,000円（税込）から。くわしくはプロフィールのリンクから"
         return cap + "\n\n" + tags
     if kind == "tech":
         lines = [f"{item['name']}", "", item["desc"].replace("“", "「").replace("”", "」")]
         if item.get("tip"):
             lines += ["", "コツ：" + item["tip"]]
         if item.get("road"):
-            lines += ["", "HARIBOWのロードマップに入っている技です。"]
+            lines += ["", "HARIBOWのロードマップに入っています。"]
         lines += ["", "保存して、練習のときに見返してください。", "", "HARIBOW Online School",
-                  "技を1つずつ。月2,000円から。くわしくはプロフィールのリンクから"]
+                  "技を1つずつ。月2,000円（税込）から。くわしくはプロフィールのリンクから"]
         return "\n".join(lines) + "\n\n" + tags
     if kind == "choreo":
         techs = " ／ ".join(item["techs"])
-        lines = [f"CHOREO #{item['no']:02d}", "", f"この{len(item['techs'])}つの技で、1本。", techs, ""]
+        n = len(item["techs"])
+        lines = [f"CHOREO #{item['no']:02d}", "", f"この{n}{'つ' if n < 10 else '個'}の技で、1本。", techs, ""]
         chk = item.get("check") or []
         if chk:
             lines += ["見るポイント"] + [f"・{c}" for c in chk[:3]] + [""]
         lines += ["ロードマップで技を1つずつ覚えると、こういう振付が跳べるようになります。", "",
-                  "HARIBOW Online School", "月2,000円から。くわしくはプロフィールのリンクから"]
+                  "HARIBOW Online School", "月2,000円（税込）から。くわしくはプロフィールのリンクから"]
         return "\n".join(lines) + "\n\n" + tags
     return ""
 
 
 # ---------- Graph API ----------
 
-def call(method, path, **params):
+def call(method, path, _tries=3, **params):
+    """Graph API。一時的な失敗（5xx・処理待ち・素材取得の一時エラー）は指数バックオフで3回まで再試行。"""
+    for i in range(_tries):
+        try:
+            return _call_once(method, path, **params)
+        except RuntimeError as e:
+            msg = str(e)
+            transient = any(k in msg for k in ("Graph API 5", '"code":2,', '"code": 2,', "9007", "2207", "temporarily", "timed out"))
+            if i == _tries - 1 or not transient:
+                raise
+            time.sleep(8 * (2 ** i))
+
+
+def _call_once(method, path, **params):
     token = os.environ["IG_TOKEN"]
     url = f"{API}/{path}"
     data = None
@@ -137,10 +151,18 @@ def wait_ready(cid, timeout=600):
     raise RuntimeError("media processing timeout")
 
 
+_ON_PUBLISHED = None  # main() が設定：公開できた瞬間に記録を残す（後続の失敗で二重投稿にならないように）
+
+
 def publish(cid):
     wait_ready(cid)
-    res = call("POST", f"{IG_ID}/media_publish", creation_id=cid)
-    return call("GET", res["id"], fields="id,permalink,media_type,timestamp")
+    res = call("POST", f"{IG_ID}/media_publish", creation_id=cid, _tries=1)  # 公開は再試行しない（二重投稿防止）
+    if _ON_PUBLISHED:
+        _ON_PUBLISHED(res["id"])
+    try:
+        return call("GET", res["id"], fields="id,permalink,media_type,timestamp")
+    except Exception:
+        return {"id": res["id"]}
 
 
 def url(p):
@@ -203,16 +225,21 @@ def main():
         return
     if mode == "story":
         kind, item = pick_story(today, man)
-        res = post_story(item)
     else:
         kind, item = pick_feed(today, man)
         if not item:
             print("no feed today")
             return
-        res = post_feed(kind, item, caption(kind, item, today))
-    state[key] = {"id": item["id"], "kind": kind, "permalink": res.get("permalink"), "media_id": res.get("id")}
-    state_p.parent.mkdir(exist_ok=True)
-    json.dump(state, open(state_p, "w"), ensure_ascii=False, indent=1)
+
+    def save(media_id, permalink=None):
+        state[key] = {"id": item["id"], "kind": kind, "permalink": permalink, "media_id": media_id}
+        state_p.parent.mkdir(exist_ok=True)
+        json.dump(state, open(state_p, "w"), ensure_ascii=False, indent=1)
+
+    global _ON_PUBLISHED
+    _ON_PUBLISHED = lambda mid: save(mid)
+    res = post_story(item) if mode == "story" else post_feed(kind, item, caption(kind, item, today))
+    save(res.get("id"), res.get("permalink"))
     print("posted", key, state[key])
 
 
