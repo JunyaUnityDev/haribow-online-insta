@@ -2,14 +2,13 @@ name: instagram-auto-post
 
 on:
   schedule:
-    - cron: "7 3 * * *"        # 毎日 12:07 JST ストーリー（毎時0分は混むのでずらす）
-    - cron: "37 4 * * *"       # 取りこぼし時の再実行（済みなら何もしない）
-    - cron: "7 10 * * 1,3,5"   # 月水金 19:07 JST フィード
-    - cron: "37 11 * * 1,3,5"  # 取りこぼし時の再実行
+    # GitHubの予約は数時間〜半日遅れる（12/2〜12/9にフィードが全部抜けた）。
+    # 毎時動かし、post.py auto が時刻を見て「ストーリー12時・フィード19時を過ぎていて未投稿なら出す」
+    - cron: "7 * * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "story / feed / plan / check"
+        description: "auto / story / feed / plan / check"
         required: true
         default: plan
 
@@ -30,10 +29,7 @@ jobs:
         id: m
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "mode=${{ inputs.mode }}" >> $GITHUB_OUTPUT;
-          else case "${{ github.event.schedule }}" in
-            *" * * *") echo "mode=story" >> $GITHUB_OUTPUT ;;
-            *) echo "mode=feed" >> $GITHUB_OUTPUT ;;
-          esac; fi
+          else echo "mode=auto" >> $GITHUB_OUTPUT; fi
       - name: post
         id: post
         env:

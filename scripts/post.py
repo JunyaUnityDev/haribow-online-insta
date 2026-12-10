@@ -1,7 +1,8 @@
 """GitHub Actions から呼ぶ自動投稿（標準ライブラリだけで動く）。
 
-  python scripts/post.py story   # 毎日 12:00 JST
-  python scripts/post.py feed    # 月・水・金 19:00 JST
+  python scripts/post.py auto    # 予約実行（毎時）。時刻を見て、出すべきものだけ出す
+  python scripts/post.py story   # 今日のストーリーを今すぐ（手動）
+  python scripts/post.py feed    # 直近のフィードの日の分を今すぐ（手動）
   python scripts/post.py plan 14 # 今日から14日分の予定を表示（投稿しない）
 
 何を出すかは日付だけで決まる（キュー補充不要・素材が一巡したら最初に戻る）。
@@ -24,6 +25,11 @@ API = "https://graph.facebook.com/v26.0"
 IG_ID = os.environ.get("IG_USER_ID", "17841476268570206")
 JST = dt.timezone(dt.timedelta(hours=9))
 START = dt.date(2026, 12, 2)  # 運用開始日（ここから数えて素材を順番に回す）
+# フィードの数え始め。12/2〜12/7の分はGitHubの予約遅れで1本も出なかったので、最初の1本目から出し直す
+FEED_START = dt.date(2026, 12, 9)
+# 予約の時刻（JST）。GitHubの予約は数時間〜半日遅れるので、毎時動かして「過ぎていたら出す」
+STORY_HOUR, FEED_HOUR = 12, 19
+QUIET = range(0, 8)  # 夜中〜朝は出さない（取りこぼしは朝8時以降に出す）
 
 TAGS_BASE = "#ダブルダッチ #doubledutch #HARIBOW #縄跳び #jumprope"
 TAGS_KIDS = "#ダブルダッチ練習 #習い事 #なわとび"
@@ -42,9 +48,9 @@ def manifest():
     return json.load(open(ROOT / "content" / "manifest.json"))
 
 
-def count_days(day: dt.date, pred) -> int:
-    """START から day の前日までに pred を満たす日が何日あったか（＝その種類の何本目か）。"""
-    n, d = 0, START
+def count_days(day: dt.date, pred, start: dt.date = START) -> int:
+    """start から day の前日までに pred を満たす日が何日あったか（＝その種類の何本目か）。"""
+    n, d = 0, start
     while d < day:
         if pred(d):
             n += 1
@@ -68,7 +74,7 @@ def pick_feed(day: dt.date, man):
     kind = FEED_DAYS.get(day.weekday())
     if not kind:
         return None, None
-    idx = count_days(day, lambda d: FEED_DAYS.get(d.weekday()) == kind)
+    idx = count_days(day, lambda d: FEED_DAYS.get(d.weekday()) == kind, FEED_START)
     if kind == "deck":
         decks = {x["id"]: x for x in man["decks"]}
         order = [decks["deck_" + s] for s in DECK_ORDER if "deck_" + s in decks]
@@ -219,16 +225,50 @@ def main():
         return
     state_p = ROOT / "state" / "posted.json"
     state = json.load(open(state_p)) if state_p.exists() else {}
-    key = f"{today.isoformat()}_{mode}"
+    now = dt.datetime.now(JST)
+
+    def feed_day(include_today: bool):
+        """出すべきフィードの日。今日（19時を過ぎていれば）→ だめなら前日・前々日の取りこぼし。"""
+        for back in range(3):
+            d = today - dt.timedelta(days=back)
+            if back == 0 and not include_today:
+                continue
+            if d >= FEED_START and FEED_DAYS.get(d.weekday()):
+                return d
+        return None
+
+    jobs = []
+    if mode == "story":
+        jobs = [("story", today)]
+    elif mode == "feed":
+        d = feed_day(True)
+        jobs = [("feed", d)] if d else []
+    elif mode == "auto":
+        if now.hour in QUIET:
+            print("quiet hours", now.isoformat())
+            return
+        if now.hour >= STORY_HOUR:
+            jobs.append(("story", today))
+        d = feed_day(now.hour >= FEED_HOUR)
+        if d:
+            jobs.append(("feed", d))
+    for m, day in jobs:
+        post_one(m, day, man, state, state_p)
+    if not jobs:
+        print("nothing due", now.isoformat())
+
+
+def post_one(mode, day, man, state, state_p):
+    key = f"{day.isoformat()}_{mode}"
     if key in state:
-        print("already posted", key, state[key])
+        print("already posted", key)
         return
     if mode == "story":
-        kind, item = pick_story(today, man)
+        kind, item = pick_story(day, man)
     else:
-        kind, item = pick_feed(today, man)
+        kind, item = pick_feed(day, man)
         if not item:
-            print("no feed today")
+            print("no feed", day)
             return
 
     def save(media_id, permalink=None):
@@ -238,10 +278,9 @@ def main():
 
     global _ON_PUBLISHED
     _ON_PUBLISHED = lambda mid: save(mid)
-    res = post_story(item) if mode == "story" else post_feed(kind, item, caption(kind, item, today))
+    res = post_story(item) if mode == "story" else post_feed(kind, item, caption(kind, item, day))
     save(res.get("id"), res.get("permalink"))
     print("posted", key, state[key])
-
 
 if __name__ == "__main__":
     main()
