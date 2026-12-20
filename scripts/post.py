@@ -49,7 +49,7 @@ def manifest():
 
 
 def count_days(day: dt.date, pred, start: dt.date = START) -> int:
-    """start から day の前日までに pred を満たす日が何日あったか（＝その種類の何本目か）。"""
+    """start から day の前日までに pred を満たす日が何日あったか。"""
     n, d = 0, start
     while d < day:
         if pred(d):
@@ -58,29 +58,76 @@ def count_days(day: dt.date, pred, start: dt.date = START) -> int:
     return n
 
 
-def pick_story(day: dt.date, man):
-    kind = STORY_WEEK[day.weekday()]
-    idx = count_days(day, lambda d: STORY_WEEK[d.weekday()] == kind)
-    pool = {"tip": [c for c in man["cards"] if c["series"] == "tip"],
-            "cta": [c for c in man["cards"] if c["series"] == "cta"],
-            "tech": man["tech"], "choreo": man["choreo"]}[kind]
+# ---------- 週1の振り返りで変わる設定（state/tuning.json・scripts/review.py が書く） ----------
+KINDS_STORY = {"tip", "tech", "cta", "choreo"}
+KINDS_FEED = {"choreo", "deck", "tech"}
+
+
+def tuning():
+    """振り返りで決めた設定を読む。壊れていたら・範囲外なら、その項目は既定のまま。"""
+    t = {"story_week": STORY_WEEK, "feed_days": FEED_DAYS, "deck_order": DECK_ORDER,
+         "story_hour": STORY_HOUR, "feed_hour": FEED_HOUR, "skip": []}
+    p = ROOT / "state" / "tuning.json"
+    if not p.exists():
+        return t
+    try:
+        j = json.load(open(p))
+    except Exception:
+        return t
+    sw = j.get("story_week")
+    if isinstance(sw, list) and len(sw) == 7 and all(k in KINDS_STORY for k in sw):
+        t["story_week"] = sw
+    fd = j.get("feed_days")
+    if isinstance(fd, dict) and 2 <= len(fd) <= 5 and all(str(k).isdigit() and 0 <= int(k) <= 6 and v in KINDS_FEED for k, v in fd.items()):
+        t["feed_days"] = {int(k): v for k, v in fd.items()}
+    if isinstance(j.get("deck_order"), list):
+        t["deck_order"] = [str(x) for x in j["deck_order"]]
+    for k, lo, hi in (("story_hour", 8, 22), ("feed_hour", 8, 22)):
+        if isinstance(j.get(k), int) and lo <= j[k] <= hi:
+            t[k] = j[k]
+    if isinstance(j.get("skip"), list):
+        t["skip"] = [str(x) for x in j["skip"]][:40]
+    return t
+
+
+T = tuning()
+
+
+def _done(state, mode, kind, day):
+    """day より前に、その種類を何本出したか（posted.json から数える）"""
+    return sum(1 for k, v in state.items()
+               if k.endswith("_" + mode) and k[:10] < day.isoformat() and v.get("kind") == kind)
+
+
+def _pool(pool):
+    keep = [x for x in pool if x["id"] not in T["skip"]]
+    return keep or pool   # 全部 skip されていたら元のまま
+
+
+def pick_story(day: dt.date, man, state=None):
+    kind = T["story_week"][day.weekday()]
+    idx = _done(state or {}, "story", kind, day)
+    pool = _pool({"tip": [c for c in man["cards"] if c["series"] == "tip"],
+                  "cta": [c for c in man["cards"] if c["series"] == "cta"],
+                  "tech": man["tech"], "choreo": man["choreo"]}[kind])
     # 同じ週のフィードと被らないよう、動画ストーリーは半周ずらす
     if kind in ("tech", "choreo"):
         idx += len(pool) // 2
     return kind, pool[idx % len(pool)]
 
 
-def pick_feed(day: dt.date, man):
-    kind = FEED_DAYS.get(day.weekday())
+def pick_feed(day: dt.date, man, state=None):
+    kind = T["feed_days"].get(day.weekday())
     if not kind:
         return None, None
-    idx = count_days(day, lambda d: FEED_DAYS.get(d.weekday()) == kind, FEED_START)
+    idx = _done(state or {}, "feed", kind, day)
     if kind == "deck":
         decks = {x["id"]: x for x in man["decks"]}
-        order = [decks["deck_" + s] for s in DECK_ORDER if "deck_" + s in decks]
+        order = [decks["deck_" + s] for s in T["deck_order"] if "deck_" + s in decks]
         order += [x for x in man["decks"] if x not in order]
+        order = _pool(order)
         return kind, order[idx % len(order)]
-    pool = man[kind]
+    pool = _pool(man[kind])
     return kind, pool[idx % len(pool)]
 
 
@@ -211,10 +258,15 @@ def main():
         return
     if mode == "plan":
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 14
+        sp = ROOT / "state" / "posted.json"
+        sim = json.load(open(sp)) if sp.exists() else {}
         for k in range(n):
             d = today + dt.timedelta(days=k)
-            sk, si = pick_story(d, man)
-            fk, fi = pick_feed(d, man)
+            sk, si = pick_story(d, man, sim)
+            fk, fi = pick_feed(d, man, sim)
+            sim.setdefault(f"{d.isoformat()}_story", {"id": si["id"], "kind": sk})
+            if fi:
+                sim.setdefault(f"{d.isoformat()}_feed", {"id": fi["id"], "kind": fk})
             print(d, "story:", sk, si["id"], "| feed:", (fk + " " + fi["id"]) if fi else "-")
         return
     if os.environ.get("IG_PAUSED", "").lower() == "true" or (ROOT / "PAUSED").exists():
@@ -233,7 +285,7 @@ def main():
             d = today - dt.timedelta(days=back)
             if back == 0 and not include_today:
                 continue
-            if d >= FEED_START and FEED_DAYS.get(d.weekday()):
+            if d >= FEED_START and T["feed_days"].get(d.weekday()):
                 return d
         return None
 
@@ -247,9 +299,9 @@ def main():
         if now.hour in QUIET:
             print("quiet hours", now.isoformat())
             return
-        if now.hour >= STORY_HOUR:
+        if now.hour >= T["story_hour"]:
             jobs.append(("story", today))
-        d = feed_day(now.hour >= FEED_HOUR)
+        d = feed_day(now.hour >= T["feed_hour"])
         if d:
             jobs.append(("feed", d))
     for m, day in jobs:
@@ -264,9 +316,9 @@ def post_one(mode, day, man, state, state_p):
         print("already posted", key)
         return
     if mode == "story":
-        kind, item = pick_story(day, man)
+        kind, item = pick_story(day, man, state)
     else:
-        kind, item = pick_feed(day, man)
+        kind, item = pick_feed(day, man, state)
         if not item:
             print("no feed", day)
             return

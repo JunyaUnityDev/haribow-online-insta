@@ -1,0 +1,73 @@
+name: instagram-review
+
+# 反応の記録（毎日）と、週1のふり返り→出し方の調整（毎週月曜）。2026/12/21 JUNYA「定期的に反応をチェックして反省して改善して」
+on:
+  schedule:
+    - cron: "13 13 * * *"   # 毎日 22:13 JST ごろ：反応を記録
+    - cron: "37 0 * * 1"    # 毎週月曜 9:37 JST ごろ：記録 → ふり返り → 調整
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "snapshot / weekly / dry"
+        required: true
+        default: dry
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: ig-post   # 投稿と同時に state/ を書かない
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: decide mode
+        id: m
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "mode=${{ inputs.mode }}" >> $GITHUB_OUTPUT;
+          elif [ "${{ github.event.schedule }}" = "37 0 * * 1" ]; then echo "mode=weekly" >> $GITHUB_OUTPUT;
+          else echo "mode=snapshot" >> $GITHUB_OUTPUT; fi
+      - name: snapshot
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+        run: python3 scripts/review.py snapshot
+      - name: weekly review
+        id: w
+        if: steps.m.outputs.mode != 'snapshot'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "ANTHROPIC_API_KEY が未登録なので、ふり返りは飛ばす（記録だけ）"; exit 0; fi
+          pip install -q anthropic
+          if [ "${{ steps.m.outputs.mode }}" = "dry" ]; then python3 scripts/review.py weekly --dry; else python3 scripts/review.py weekly; fi
+      - name: save
+        if: steps.m.outputs.mode != 'dry'
+        run: |
+          git config user.name "haribow-insta-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add state/metrics.json state/tuning.json reports 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "review: $(date -u +%F) ${{ steps.m.outputs.mode }}"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q && git push -q && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
+      - name: send report (issue → mail)
+        if: steps.w.outputs.report != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh issue create --title "インスタ週のふり返り $(date +%F)" --body-file "${{ steps.w.outputs.report }}" | grep -o '[0-9]*$')
+          gh issue close "$n" -c "記録用（自動で閉じています）。変更は state/tuning.json に反映済み。"
+      - name: open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --title "インスタのふり返りが失敗（${{ steps.m.outputs.mode }} $(date -u +%F)）" \
+            --body "投稿そのものは止まっていません。Actions のログ: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

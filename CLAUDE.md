@@ -5,13 +5,20 @@
 
 ## 動き
 - **ストーリー 毎日 12時以降**／**フィード 月水金 19時以降**（JST）。GitHubの予約は数時間〜半日遅れる（12/2〜9はフィードが全部抜けた）ので、**毎時動かして `post.py auto` が時刻を見て未投稿なら出す**。0〜8時は出さない。フィードの取りこぼしは翌朝8時以降に出す（2日前まで）
-- 何を出すかは日付だけで決まる（`scripts/post.py` の `STORY_WEEK` / `FEED_DAYS` / `DECK_ORDER`）。素材が一巡したら最初に戻る＝補充不要
+- 何を出すかは `scripts/post.py` の `STORY_WEEK` / `FEED_DAYS` / `DECK_ORDER`（＋週のふり返りが書く `state/tuning.json`）で決まる。素材が一巡したら最初に戻る＝補充不要
   - ストーリー：月=コツ／火=技の動画／水=コツ／木=案内（料金）／金=コレオの動画／土=コツ／日=案内
   - フィード：月=コレオのリール（49本）／水=カルーセル（10本）／金=技のリール（14本）
 - 二重投稿防止：`state/posted.json`（Actions がコミット）
 - 失敗したら GitHub Issue が立つ（JUNYA にメール）
 - **止める**：リポの Settings → Variables に `IG_PAUSED=true`
 - 予定を見る：`python3 scripts/post.py plan 14`
+
+## 反応のふり返り（2026/12/21〜 JUNYA「定期的に反応をチェックして反省して改善して」）
+- `.github/workflows/review.yml`：**毎日22時ごろ**に反応を記録（`state/metrics.json`）、**毎週月曜10時ごろ**に Claude がふり返り → `state/tuning.json` を直す → `reports/日付.md` に記録し、Issue（作ってすぐ閉じる）でJUNYAにメール
+- 直すのは「何をいつ出すか」だけ（曜日ごとの種類・カルーセル順・出さない素材・時刻）。1週に2つまで。フィードは週3本以上。文面・素材は変えず「素材の改善案」として reports に残す → Claude Code が作り直す
+- post.py は `state/tuning.json` があればそれを使う（検査に通らない項目は既定値）。何本目かは posted.json の実績で数える
+- 鍵：`ANTHROPIC_API_KEY`（GitHub Secrets）。無い間は記録だけしてふり返りは飛ばす
+- 試す：Actions → instagram-review → Run workflow（mode=dry で書き換えずに結果だけ）
 
 ## 素材を作り直す（ローカル・ffmpeg必須）
 `uv run --with pillow --with pyyaml --with budoux scripts/build_media.py [--only dict|choreo|cards|carousel] [--sample]`
