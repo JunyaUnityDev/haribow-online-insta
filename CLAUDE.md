@@ -20,6 +20,14 @@
 - 鍵：`ANTHROPIC_API_KEY`（GitHub Secrets）。無い間は記録だけしてふり返りは飛ばす
 - 試す：Actions → instagram-review → Run workflow（mode=dry で書き換えずに結果だけ）
 
+## 素材を自分で良くする・足す（2026/12/21〜 JUNYA「インスタも伸ばしていこう。完全自立で。リマインドなくても。作業も任せる」）
+- **このMacの launchd** `~/Library/LaunchAgents/com.haribow.insta-grow.plist` → `scripts/grow.sh`（10〜21時の毎時15分。週1回だけ本番）
+- 月曜のふり返り（reports/）が来たら、無人の Claude Code が `scripts/grow_prompt.md` に沿って：改善案の実装 or カルーセル1本／コツ最大3枚の追加 → 画像を目で確認 → push。新しいカルーセルは deck_order に差し込んで次に出す
+- やったことは `reports/grow-log.md`。報告は Issue（すぐ閉じる）でメール。失敗は1日1通・週4回失敗でその週は休む
+- 触らない物：plans.yaml（料金）・post.py / review.py / .github・曜日と時刻（ふり返りの担当）
+- ログ：`~/Library/Logs/haribow-insta-grow/`。止める：`launchctl bootout gui/$(id -u)/com.haribow.insta-grow`
+- Macが寝ていると動かない（WakeSystem で起こす）。木曜までふり返りが来なくても動く
+
 ## 素材を作り直す（ローカル・ffmpeg必須）
 `uv run --with pillow --with pyyaml --with budoux scripts/build_media.py [--only dict|choreo|cards|carousel] [--sample]`
 - 文面：`content/tips.yaml`（コツ）・`content/cta.yaml`（案内）・`content/carousels.yaml`（カルーセル）・`content/plans.yaml`（料金・**LPと揃える**）
