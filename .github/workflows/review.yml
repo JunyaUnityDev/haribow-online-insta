@@ -49,7 +49,7 @@ jobs:
         run: |
           git config user.name "haribow-insta-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add state/metrics.json state/tuning.json reports 2>/dev/null || true
+          for f in state/metrics.json state/tuning.json reports; do [ -e "$f" ] && git add "$f"; done   # 無いファイルを混ぜると git add 全体が失敗する（12/21 の週の報告が保存されなかった）
           git diff --cached --quiet && exit 0
           git commit -m "review: $(date -u +%F) ${{ steps.m.outputs.mode }}"
           for i in 1 2 3 4 5; do
