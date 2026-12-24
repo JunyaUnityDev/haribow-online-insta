@@ -1700,6 +1700,22 @@
     "media/carousels/how-it-works/05.jpg",
     "media/carousels/how-it-works/06.jpg"
    ]
+  },
+  {
+   "id": "deck_ove-check",
+   "kind": "carousel",
+   "series": "deck",
+   "title": "オーヴの\n合格ライン、4つ。",
+   "caption": "オーヴの合格ライン、4つ。\n\n01 跳ばずに、またぐ\n02 高さを変える\n03 空間を埋める\n04 質感を使い分ける\n\nオーヴは、ほかの技から縄を抜けるときにも使う動き。\nHARIBOWのロードマップでは、最初に覚える技です。\n\nHARIBOW Online School\nくわしくはプロフィールのリンクから\n",
+   "media": [
+    "media/carousels/ove-check/01.jpg",
+    "media/carousels/ove-check/02.jpg",
+    "media/carousels/ove-check/03.jpg",
+    "media/carousels/ove-check/04.jpg",
+    "media/carousels/ove-check/05.jpg",
+    "media/carousels/ove-check/06.jpg",
+    "media/carousels/ove-check/07.jpg"
+   ]
   }
  ]
 }
