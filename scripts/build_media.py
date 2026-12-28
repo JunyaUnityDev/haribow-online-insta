@@ -327,8 +327,27 @@ def build_cards(plans):
 CW, CH = 1080, 1350
 
 
-def slide_cover(path, kicker, title, n_total):
+def cover_photo(im, video: str, t: float, ph=880):
+    """表紙の上側に、技の動画の1コマ（上のカメラ）を敷く。下は紺へなじませて文字が読めるようにする。"""
+    fr = frame_at(SRC_ROAD / video, t)  # 1080x1920。上 0〜790 が上のカメラ、その下は文字の黒帯
+    top = fr.crop((0, 0, CW, 790))
+    top = top.resize((int(CW * ph / 790), ph), Image.LANCZOS)
+    x0 = (top.width - CW) // 2
+    top = top.crop((x0, 0, x0 + CW, ph)).convert("RGBA")
+    gradient(top, True, 260, 150)  # ロゴの下を少し暗く
+    fade = Image.new("L", (1, ph))
+    for y in range(ph):
+        fade.putpixel((0, y), int(255 * min(1.0, max(0.0, (y - (ph - 380)) / 380)) ** 1.2))
+    shade = Image.new("RGBA", (CW, ph), NAVY + (0,))
+    shade.putalpha(fade.resize((CW, ph)))
+    top.alpha_composite(shade)
+    im.paste(top.convert("RGB"), (0, 0))
+
+
+def slide_cover(path, kicker, title, n_total, photo=None):
     im = Image.new("RGB", (CW, CH), NAVY)
+    if photo:
+        cover_photo(im, photo["video"], float(photo.get("t", 2.0)))
     d = ImageDraw.Draw(im)
     lg = logo(140, white=True)
     im.paste(lg, (88, 88), lg)
@@ -359,6 +378,29 @@ def slide_body(path, i, total, head, body, big=None):
     im.save(path, quality=92)
 
 
+def slide_summary(path, i, total, head, items):
+    """保存して練習の前に見返す用の1枚（チェックリスト）。"""
+    im = Image.new("RGB", (CW, CH), PAPER)
+    d = ImageDraw.Draw(im)
+    label(d, (88, 96), f"{i:02d} / {total:02d}", fill=RED, size=28)
+    fi = fit_lines(d, "\n".join(items), "bold", 44, CW - 176 - 76, min_size=34)  # 1項目＝1行に収める
+    fh = fit_lines(d, head, "black", 72, CW - 176)
+    nh = len(head.split("\n"))
+    block = 80 + nh * int(fh.size * 1.3) + 60 + len(items) * (int(fi.size * 1.3) + 40)
+    y = max(190, (CH - block) // 2)
+    end = label(d, (88, y), "SAVE", fill=RED, size=28)
+    d.text((end + 24, y - 6), "練習の前に見返す", font=font("bold", 30), fill=RED)
+    d.line([(88, y + 50), (end + 24 + d.textlength("練習の前に見返す", font=font("bold", 30)), y + 50)], fill=RED, width=3)
+    y = text_block(d, (84, y + 80), head, fh, NAVY, CW - 176, line_gap=1.3) + 60
+    box = int(fi.size * 0.9)
+    for t in items:
+        d.rectangle([88, y + int(fi.size * 0.2), 88 + box, y + int(fi.size * 0.2) + box], outline=NAVY, width=4)
+        d.text((88 + 76, y), t, font=fi, fill=NAVY)
+        y += int(fi.size * 1.3) + 40
+    label(d, (88, CH - 100), BRAND.upper(), fill=MUTED, size=22)
+    im.save(path, quality=92)
+
+
 def slide_end(path, plans):
     im = Image.new("RGB", (CW, CH), NAVY)
     d = ImageDraw.Draw(im)
@@ -385,14 +427,19 @@ def build_carousels(plans, sample=False):
         for old in outdir.glob("*.jpg"):
             old.unlink()
         slides = deck["slides"]
-        total = len(slides) + 2
+        summ = deck.get("summary")  # 任意：最後に保存用のまとめを1枚
+        total = len(slides) + 2 + (1 if summ else 0)
         paths = []
         p = outdir / "01.jpg"
-        slide_cover(p, deck.get("kicker", "for beginners"), deck["title"], total)
+        slide_cover(p, deck.get("kicker", "for beginners"), deck["title"], total, deck.get("cover_photo"))
         paths.append(p)
         for i, s in enumerate(slides, 2):
             p = outdir / f"{i:02d}.jpg"
             slide_body(p, i, total, s["head"], s["body"], s.get("big"))
+            paths.append(p)
+        if summ:
+            p = outdir / f"{total - 1:02d}.jpg"
+            slide_summary(p, total - 1, total, summ["head"], summ["items"])
             paths.append(p)
         p = outdir / f"{total:02d}.jpg"
         slide_end(p, plans)
